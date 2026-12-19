@@ -24,7 +24,7 @@ REPO_ROOT = Path(__file__).resolve().parents[2]
 if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
-from scraper import common, courses, crowdmark, final_needed, grading, http_client, server, server_auth, server_settings, stats_sync, syllabus_parse, weights_engine  # noqa: E402
+from scraper import common, courses, crowdmark, final_needed, grading, http_client, keepsafe, server, server_auth, server_settings, stats_sync, syllabus_parse, weights_engine  # noqa: E402
 
 
 def _free_port() -> int:
@@ -292,9 +292,20 @@ class ServerIntegrationTests(unittest.TestCase):
                 self.assertEqual(r_empty.status_code, 404)
                 self.assertIn("application/json", r_empty.headers.get("content-type", ""))
 
-                # Strict local guard: foreign Origin & Sec-Fetch-Site rejected on /api, /data, /files
+                # Strict local guard: foreign Origin & Sec-Fetch-Site rejected on /api, /data, /files (GET & POST)
                 self.assertEqual(requests.post(f"{base}/api/done-deadlines", json={"termId": "2030-spring", "ids": ["a"]}, headers={"Origin": "https://evil.example"}).status_code, 403)
                 self.assertEqual(requests.get(f"{base}/files/test.pdf", headers={"Origin": "https://evil.example"}).status_code, 403)
+                self.assertEqual(requests.get(f"{base}/data/index.json", headers={"Sec-Fetch-Site": "cross-site"}).status_code, 403)
+                self.assertEqual(requests.get(f"{base}/api/sync/stream", headers={"Sec-Fetch-Site": "cross-site"}).status_code, 403)
+                self.assertEqual(requests.get(f"{base}/api/health", headers={"Sec-Fetch-Site": "same-site"}).status_code, 403)
+
+                # HTML CSP sent on index.html, NOT on JSON API
+                r_html = requests.get(f"{base}/", timeout=5)
+                if r_html.status_code == 200:
+                    csp = r_html.headers.get("Content-Security-Policy", "")
+                    self.assertIn("default-src 'self'", csp)
+                    self.assertIn("object-src 'none'", csp)
+                self.assertNotIn("Content-Security-Policy", r_health.headers)
 
                 # Done deadlines persistence
                 p_done = requests.post(f"{base}/api/done-deadlines", json={"termId": "2030-spring", "ids": ["d1", "d2", "d1"]}, headers={"Origin": base})
@@ -351,6 +362,69 @@ class ServerIntegrationTests(unittest.TestCase):
                 self.assertFalse(t.is_alive())
             finally:
                 httpd.server_close()
+
+
+class SecurityAndPerfHardeningTests(unittest.TestCase):
+    def test_long_syllabus_line_does_not_backtrack(self) -> None:
+        t0 = time.monotonic()
+        parsed = syllabus_parse.parse_segments([syllabus_parse.Segment(lines=["A " * 30_000])], code="DEMO 100")
+        elapsed = time.monotonic() - t0
+        self.assertLess(elapsed, 1.0, f"Long syllabus line took {elapsed:.2f}s")
+        self.assertEqual(parsed.categories, [])
+
+    def test_nested_quantifier_matcher_rejected_and_normal_accepted(self) -> None:
+        self.assertIsNotNone(server_settings.match_error(r"(\w+\s?)+$"))
+        self.assertIsNotNone(server_settings.match_error(r"(a+)+"))
+        self.assertIsNone(server_settings.match_error(r"^(lab|quiz)\s?\d+(\.\d+)?$"))
+
+    def test_stream_cap_raises_503_above_max_streams(self) -> None:
+        runner = server.SyncRunner()
+        queues = []
+        try:
+            for _ in range(server.MAX_STREAMS):
+                q, _ = runner.subscribe()
+                queues.append(q)
+            with self.assertRaises(server.ApiError) as ctx:
+                runner.subscribe()
+            self.assertEqual(ctx.exception.status, 503)
+        finally:
+            for q in queues:
+                runner.unsubscribe(q)
+
+    def test_crowdmark_origin_and_lti_host_validation(self) -> None:
+        class FakeClient:
+            def get_all(self, path, params=None):
+                return [{
+                    "items": [
+                        {"title": "Crowdmark Exam 1", "html_url": "https://canvas.sfu.ca/courses/90001/modules/items/1"},
+                        {"title": "Crowdmark Evil", "html_url": "https://evil.example/courses/90001/modules/items/2"},
+                    ]
+                }]
+
+        urls = crowdmark.launch_urls(FakeClient(), [90001])  # type: ignore[arg-type]
+        self.assertEqual(urls, ["https://canvas.sfu.ca/courses/90001/modules/items/1"])
+        self.assertTrue(crowdmark._is_crowdmark_lti_url("https://app.crowdmark.com/lti"))
+        self.assertTrue(crowdmark._is_crowdmark_lti_url("https://crowdmark.com/lti"))
+        self.assertFalse(crowdmark._is_crowdmark_lti_url("https://evil.example/crowdmark.com/lti"))
+        self.assertFalse(crowdmark._is_crowdmark_lti_url("http://app.crowdmark.com/lti"))
+
+    def test_keepsafe_entry_path_blocks_traversal(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            outside = root.parent / "outside-probe.pdf"
+            outside.write_bytes(b"%PDF-1.4")
+            try:
+                self.assertIsNone(keepsafe.entry_path({"path": "../outside-probe.pdf"}, root))
+            finally:
+                outside.unlink(missing_ok=True)
+
+    def test_apply_drop_lowest_cache_accepts_set_and_isolates_mutations(self) -> None:
+        items = [(0.0, 1.0), (0.0, 100.0), (15.0, 15.0)]
+        first = grading.apply_drop_lowest(items, 1, never={0})
+        self.assertEqual(first, {1})
+        first.add(999)
+        second = grading.apply_drop_lowest(items, 1, never={0})
+        self.assertEqual(second, {1})
 
 
 if __name__ == "__main__":

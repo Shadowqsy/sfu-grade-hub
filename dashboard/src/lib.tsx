@@ -45,9 +45,9 @@ async function loadJson(url: string, signal: AbortSignal): Promise<unknown> {
     if ((e as Error)?.name === "AbortError") throw e;
     throw new Error("SFU Grade Hub is not answering. Start it again, then retry.");
   });
-  if (r.status === 404) return null;
-  if (!r.ok) throw new Error(`${name} could not be read (HTTP ${r.status}).`);
-  if (!(r.headers.get("content-type") ?? "").includes("json")) return null;
+  if (r.status === 404) { void r.body?.cancel().catch(() => {}); return null; }
+  if (!r.ok) { void r.body?.cancel().catch(() => {}); throw new Error(`${name} could not be read (HTTP ${r.status}).`); }
+  if (!(r.headers.get("content-type") ?? "").includes("json")) { void r.body?.cancel().catch(() => {}); return null; }
   return r.json().catch(() => { throw new Error(`${name} is damaged. Run a sync to rebuild it.`); });
 }
 
@@ -206,6 +206,8 @@ export function deadlineStatus(d: Deadline, now: Date): "missing" | "late" | "su
 export function fileHref(copyPath: string): string {
   return "/files/" + copyPath.split("/").map(encodeURIComponent).join("/");
 }
+/** Only allow http(s) URLs on synced external links. */
+export const webUrl = (u?: string | null): string | undefined => (u && /^https?:\/\//i.test(u) ? u : undefined);
 export const EMPTY_NOTE = "no class data";
 
 /** Evenly spaced day-aligned ticks across [min, max] (ms). */

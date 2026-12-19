@@ -1,6 +1,7 @@
 """Paths, safe file writes, parsing helpers and the event format shared by the backend."""
 from __future__ import annotations
 
+import contextlib
 import datetime as dt
 import json
 import math
@@ -39,7 +40,10 @@ def data_dir() -> Path:
 
 def _folder(name: str = "") -> Path:
     path = data_dir() / name
-    path.mkdir(parents=True, exist_ok=True)
+    path.mkdir(mode=0o700, parents=True, exist_ok=True)
+    if POSIX:
+        with contextlib.suppress(OSError):
+            os.chmod(path, 0o700)
     return path
 
 
@@ -94,10 +98,6 @@ def courses_cache_file() -> Path:
 
 def raw_cache_file() -> Path:
     return cache_dir() / "raw.json"
-
-
-def breakdown_file() -> Path:
-    return cache_dir() / "grade_breakdown.json"
 
 
 def class_stats_file() -> Path:

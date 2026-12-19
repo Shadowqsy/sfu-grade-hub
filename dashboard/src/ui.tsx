@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, useState, type RefObject } from "react";
+import { Component, useEffect, useLayoutEffect, useRef, useState, type ComponentType, type ReactNode, type RefObject } from "react";
 import { AlertTriangle, CheckCircle2, CircleAlert, Clock, Lock, Minus, Monitor, Moon, Sun } from "lucide-react";
 import { storage } from "./lib";
 import { settingsApi } from "./syncTypes";
@@ -229,3 +229,54 @@ export function useTheme(): ThemeMode {
   return mode;
 }
 export const themeIcon = (mode: ThemeMode) => (mode === "auto" ? Monitor : mode === "light" ? Sun : Moon);
+
+// ---------- code splitting ----------
+type LoadedComponent<P> = ComponentType<P> | { default: ComponentType<P> };
+
+/** Suspense-free lazy component loader (avoids React 19's 300ms Suspense reveal delay). */
+export function deferred<P extends object>(load: () => Promise<LoadedComponent<P>>, fallback: ReactNode = null) {
+  let Ready: ComponentType<P> | null = null;
+  let pending: Promise<void> | null = null;
+  const preload = () =>
+    (pending ??= load().then(
+      (c) => { Ready = typeof c === "object" && c !== null && "default" in c ? c.default : c; },
+      (e) => { pending = null; throw e; },
+    ));
+  return function Deferred(props: P) {
+    const [, loaded] = useState(0);
+    const [error, setError] = useState<unknown>(null);
+    const hasReady = Ready != null;
+    useEffect(() => {
+      if (hasReady) return;
+      let on = true;
+      if (Ready) { loaded((n) => n + 1); return; }
+      preload().then(() => on && loaded((n) => n + 1), (e) => on && setError(e));
+      return () => { on = false; };
+    }, [hasReady]);
+    if (error) throw error;
+    return Ready ? <Ready {...props} /> : <>{fallback}</>;
+  };
+}
+
+/** Catches failed dynamic chunk imports (e.g. server restarted or rebuilt while a tab stayed open). */
+export class ChunkErrorBoundary extends Component<{ children: ReactNode; resetKey?: string }, { failed: boolean }> {
+  state = { failed: false };
+  static getDerivedStateFromError() { return { failed: true }; }
+  componentDidCatch() {}
+  componentDidUpdate(prev: { resetKey?: string }) {
+    if (this.state.failed && prev.resetKey !== this.props.resetKey) this.setState({ failed: false });
+  }
+  render() {
+    if (!this.state.failed) return this.props.children;
+    return (
+      <section className="card flex flex-wrap items-center gap-3 p-4 text-sm" role="alert">
+        <CircleAlert size={16} aria-hidden className="shrink-0 text-crit" />
+        <p className="min-w-0 flex-1">
+          <span className="font-medium">This view could not be loaded.</span>{" "}
+          <span className="text-muted">SFU Grade Hub may have restarted or updated. Reload to try again.</span>
+        </p>
+        <button type="button" className="btn" onClick={() => window.location.reload()}>Reload</button>
+      </section>
+    );
+  }
+}

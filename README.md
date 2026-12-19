@@ -122,6 +122,7 @@ Your marks, settings and sign-in are stored in your user folder, separate from t
 
 - The app contacts Canvas, CourSys, Crowdmark and SFU's public course outlines. It has no analytics.
 - The dashboard is served only to your own computer, at `127.0.0.1`.
+- On a shared computer, other user accounts logged in at the same time can reach `127.0.0.1` while the server is running, so press **Stop server** when you are done.
 - Anyone who can open your user account can read these files, so do not share the folder.
 
 **To update:** run the install line again. Or press **Stop server**, download the new zip and start that copy. Past terms and settings carry over either way.

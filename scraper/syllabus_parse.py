@@ -627,8 +627,11 @@ def _columns_as_tables(segments: list[Segment]) -> list[Segment]:
                         rows = []
                     heads = found
             numbers = re.findall(r"(?:\d{1,3}(?:\.\d+)?\s*%|(?<=\s)[-–—](?=\s|$))", text)
-            m = re.match(r"^(.*?[A-Za-z].*?)\s+(?=(?:\d{1,3}(?:\.\d+)?\s*%|[-–—]\s))", text)
-            if heads and m and len(numbers) == len(heads):
+            m = (
+                heads and len(numbers) == len(heads) and len(text) <= 400
+                and re.match(r"^(.*?[A-Za-z].*?)\s+(?=(?:\d{1,3}(?:\.\d+)?\s*%|[-–—]\s))", text)
+            )
+            if m:
                 if lines:
                     out.append(Segment(lines=lines))
                     lines = []

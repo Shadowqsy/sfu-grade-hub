@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
 import { Award, CalendarClock, Eye, EyeOff, FileText, GraduationCap, House, ImageDown, LogIn, Moon, PenLine, Power, RefreshCw, Settings2, SlidersHorizontal, type LucideIcon } from "lucide-react";
 import type { TermData } from "./types";
-import { assessmentPercent, courseColor, displayTitle, modKey, pct, shortDate, storage, useData } from "./lib";
+import { assessmentPercent, courseColor, displayTitle, modKey, pct, shortDate, storage, useData, webUrl } from "./lib";
 import { CgpaCard, CourseCard, TermCard, useShare } from "./share";
 import { DEFAULT_TARGET } from "./need";
 import { cycleTheme } from "./ui";
@@ -97,17 +97,21 @@ export function Palette({ open, onClose, onSync, onConnect, onStop, privacy = fa
 
   const shown = useMemo(() => {
     const toks = q.toLowerCase().split(/\s+/).filter(Boolean);
-    const matched = items.filter((i) => toks.every((t) => (i.label + " " + (i.hint ?? "")).toLowerCase().includes(t)));
+    const matched = items.filter((i) => {
+      const hay = (privacy && i.grade ? i.label : `${i.label} ${i.hint ?? ""}`).toLowerCase();
+      return toks.every((t) => hay.includes(t));
+    });
     if (!data || toks.length === 0) return matched;
     return [...matched, ...searchTerm(data, toks).map((h): Item => ({
       id: h.id, label: `${h.code} · ${h.title}`, hint: h.hint, icon: h.icon, grade: h.grade,
       run: () => {
         onClose();
-        if (h.url && /^https?:/i.test(h.url)) window.open(h.url, "_blank", "noopener,noreferrer");
+        const url = webUrl(h.url);
+        if (url) window.open(url, "_blank", "noopener,noreferrer");
         else nav(`/course/${h.slug}`);
       },
     }))];
-  }, [items, q, data, nav, onClose]);
+  }, [items, q, data, nav, onClose, privacy]);
 
   useEffect(() => setIdx(0), [q]);
 

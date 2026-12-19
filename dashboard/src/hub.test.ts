@@ -76,6 +76,9 @@ test("scheme helpers round-trip simple matchers, reject divergent regexes, and a
   assert.ok(matchError("(?P<x>quiz)"));
   assert.ok(matchError("(?i)quiz"));
   assert.ok(matchError("[unclosed"));
+  assert.ok(matchError("(\\w+\\s?)+$"));
+  assert.ok(matchError("(a+)+"));
+  assert.equal(matchError("^(lab|quiz)\\s?\\d+(\\.\\d+)?$"), null);
 
   const m = assign(["Quiz 1", "Bonus Special", "Midterm 1"], [
     { name: "Quizzes", match: "^quiz" },

@@ -10,9 +10,11 @@ import { SyncModal, type SyncRequest } from "./SyncModal";
 import { ApiUnavailableError, shutdownServer, syncApi, type SyncMode } from "./syncTypes";
 import { Home } from "./pages/Home";
 import { CoursePage } from "./pages/Course";
-import { TermPage } from "./pages/Term";
 import { SimulatePage } from "./pages/Simulate";
-import { CgpaPage } from "./pages/Cgpa";
+import { ChunkErrorBoundary, deferred } from "./ui";
+
+const TermPage = deferred(() => import("./pages/Term").then((m) => ({ default: m.TermPage })));
+const CgpaPage = deferred(() => import("./pages/Cgpa").then((m) => ({ default: m.CgpaPage })));
 
 const PRIVACY_KEY = "cs:privacy";
 
@@ -99,17 +101,32 @@ export function App() {
       if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") { e.preventDefault(); setPalette((o) => !o); }
       else if ((e.metaKey || e.ctrlKey) && e.key === ".") { e.preventDefault(); if (!e.repeat) togglePrivacy(); }
     };
-    // cursor-following sheen on cards
+    // cursor-following sheen on cards, coalesced to one layout read + style write per frame
+    let raf = 0;
+    let pending: { el: HTMLElement; x: number; y: number } | null = null;
+    const flush = () => {
+      raf = 0;
+      if (!pending) return;
+      const { el, x, y } = pending;
+      pending = null;
+      if (!el.isConnected) return;
+      const r = el.getBoundingClientRect();
+      el.style.setProperty("--mx", `${x - r.left}px`);
+      el.style.setProperty("--my", `${y - r.top}px`);
+    };
     const move = (e: PointerEvent) => {
       const el = (e.target as HTMLElement | null)?.closest?.(".card") as HTMLElement | null;
       if (!el) return;
-      const r = el.getBoundingClientRect();
-      el.style.setProperty("--mx", `${e.clientX - r.left}px`);
-      el.style.setProperty("--my", `${e.clientY - r.top}px`);
+      pending = { el, x: e.clientX, y: e.clientY };
+      if (!raf) raf = requestAnimationFrame(flush);
     };
     window.addEventListener("keydown", key);
     document.addEventListener("pointermove", move, { passive: true });
-    return () => { window.removeEventListener("keydown", key); document.removeEventListener("pointermove", move); };
+    return () => {
+      window.removeEventListener("keydown", key);
+      document.removeEventListener("pointermove", move);
+      if (raf) cancelAnimationFrame(raf);
+    };
   }, [togglePrivacy]);
 
   if (stopped) return <Stopped />;
@@ -128,14 +145,16 @@ export function App() {
           {status === "loading" && <p className="text-muted">Loading…</p>}
           {status === "empty" && <Onboarding onStartLogin={startLogin} onStartFull={startFull} refreshKey={syncRunning} />}
           {data && (
-            <Routes>
-              <Route path="/" element={<Home data={data} />} />
-              <Route path="/course/:slug" element={<CoursePage data={data} />} />
-              <Route path="/term" element={<TermPage data={data} />} />
-              <Route path="/cgpa" element={<CgpaPage terms={allTerms.length ? allTerms : [data]} currentTermId={index?.current ?? data.termId} />} />
-              <Route path="/simulate" element={<SimulatePage data={data} />} />
-              <Route path="*" element={<p className="text-muted">Page not found.</p>} />
-            </Routes>
+            <ChunkErrorBoundary resetKey={pathname}>
+              <Routes>
+                <Route path="/" element={<Home data={data} />} />
+                <Route path="/course/:slug" element={<CoursePage data={data} />} />
+                <Route path="/term" element={<TermPage data={data} />} />
+                <Route path="/cgpa" element={<CgpaPage terms={allTerms.length ? allTerms : [data]} currentTermId={index?.current ?? data.termId} />} />
+                <Route path="/simulate" element={<SimulatePage data={data} />} />
+                <Route path="*" element={<p className="text-muted">Page not found.</p>} />
+              </Routes>
+            </ChunkErrorBoundary>
           )}
         </main>
       </div>

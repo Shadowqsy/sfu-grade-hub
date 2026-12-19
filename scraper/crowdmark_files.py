@@ -19,9 +19,11 @@ from .courses import CourseSpec
 from .crowdmark import (
     RESULTS_API, assessment_dates, course_term, get_json, list_assessments, list_courses, master_of, match_course,
 )
+from .http_client import MAX_FILE_BYTES
 from .keepsafe import entry_path, mark_missing, save_versioned
 from .syllabus_parse import course_codes
 
+MAX_BLANK_PAGES = 200
 Json = dict[str, Any]
 
 
@@ -106,12 +108,19 @@ def _graded_pdf(context: Any, uuid: str) -> bytes:
 
 def _blank_pdf(context: Any, urls: list[str]) -> bytes:
     images = []
-    for url in urls:
+    for url in urls[:MAX_BLANK_PAGES]:
         response = context.request.get(url)
         try:
             if response.status != 200:
                 raise RuntimeError(f"HTTP {response.status}")
-            images.append(response.body())
+            headers = {k.lower(): v for k, v in (response.headers or {}).items()}
+            length = headers.get("content-length", "").strip()
+            if length.isdigit() and int(length) > MAX_FILE_BYTES:
+                raise RuntimeError("image too large")
+            body = response.body()
+            if len(body) > MAX_FILE_BYTES:
+                raise RuntimeError("image too large")
+            images.append(body)
         finally:
             response.dispose()
     return images_to_pdf(images)
@@ -119,12 +128,20 @@ def _blank_pdf(context: Any, urls: list[str]) -> bytes:
 
 def _destination(manifest: Json, key: str, folder: Path, title: str) -> Path:
     """The file's earlier name, else one that no other file has, also when letter case is ignored."""
+    root = copies_dir()
     known = (manifest.get(key) or {}).get("path")
     if known:
-        return copies_dir() / str(known).replace("\\", "/")
+        name = str(known).replace("\\", "/")
+        try:
+            real_root = root.resolve()
+            resolved = (root / name).resolve()
+            if resolved != real_root and resolved.is_relative_to(real_root):
+                return root / resolved.relative_to(real_root)
+        except (OSError, ValueError):
+            pass
     dest = folder / f"{clean_title(title)}.pdf"
     taken = {str(e.get("path")).lower() for k, e in manifest.items() if k != key and isinstance(e, dict)}
-    if posix_rel(dest, copies_dir()).lower() in taken or dest.exists():
+    if posix_rel(dest, root).lower() in taken or dest.exists():
         dest = folder / f"{clean_title(title, 60)} ({clean_title(key.partition(':')[2], 8)}).pdf"
     return dest
 

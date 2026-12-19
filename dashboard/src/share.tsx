@@ -1,6 +1,5 @@
 import { createContext, useCallback, useContext, useEffect, useRef, useState } from "react";
 import { flushSync } from "react-dom";
-import { toBlob } from "html-to-image";
 import { ImageDown } from "lucide-react";
 import type { Course, TermData } from "./types";
 import { computeCgpa } from "./cgpa";
@@ -25,16 +24,17 @@ export function ShareProvider({ children }: { children: React.ReactNode }) {
 
   useEffect(() => () => window.clearTimeout(timer.current), []);
 
-  const say = (m: string) => {
+  const say = (m: string, ms = 3500) => {
     setToast(m);
     window.clearTimeout(timer.current);
-    timer.current = window.setTimeout(() => setToast(null), 3500);
+    timer.current = window.setTimeout(() => setToast(null), ms);
   };
 
   const copy = useCallback((n: React.ReactNode, filename: string) => {
     if (busyRef.current) return;
     busyRef.current = true;
     setBusy(true);
+    const privacyOn = document.body.dataset.privacy === "1";
     // The blob is produced by a promise handed straight to ClipboardItem (needed for Safari).
     const blobPromise = (async () => {
       flushSync(() => setNode(n));
@@ -42,6 +42,7 @@ export function ShareProvider({ children }: { children: React.ReactNode }) {
       if (document.fonts?.ready) await document.fonts.ready;
       const el = ref.current?.firstElementChild as HTMLElement | null;
       if (!el) throw new Error("card not rendered");
+      const { toBlob } = await import("html-to-image");
       const blob = await toBlob(el, { pixelRatio: 2, width: CARD_W, height: CARD_H, skipFonts: true, cacheBust: false });
       if (!blob) throw new Error("render failed");
       return blob;
@@ -51,7 +52,7 @@ export function ShareProvider({ children }: { children: React.ReactNode }) {
       try {
         if (!navigator.clipboard || typeof ClipboardItem === "undefined") throw new Error("no clipboard");
         await navigator.clipboard.write([new ClipboardItem({ "image/png": blobPromise })]);
-        say("Copied — paste it anywhere");
+        say(privacyOn ? "Copied — paste it anywhere. This image shows your grades." : "Copied — paste it anywhere", privacyOn ? 5000 : 3500);
       } catch {
         try {
           const blob = await blobPromise;
@@ -59,7 +60,7 @@ export function ShareProvider({ children }: { children: React.ReactNode }) {
           const a = document.createElement("a");
           a.href = url; a.download = filename; a.click();
           setTimeout(() => URL.revokeObjectURL(url), 2000);
-          say("Couldn't copy to the clipboard, so the PNG was downloaded instead");
+          say(privacyOn ? "Couldn't copy to the clipboard, so the PNG was downloaded instead. This image shows your grades." : "Couldn't copy to the clipboard, so the PNG was downloaded instead", privacyOn ? 5000 : 3500);
         } catch {
           say("Couldn't create the image");
         }

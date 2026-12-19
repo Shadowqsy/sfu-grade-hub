@@ -1,7 +1,7 @@
 import { useEffect, useId, useRef, useState, useSyncExternalStore } from "react";
 import { ArrowLeft, ArrowRight, ExternalLink, FileText, Trophy, X } from "lucide-react";
 import type { Assessment, Course } from "./types";
-import { assessmentPercent, counts, displayTitle, fileHref, longDate, num, pct, rankLabel, rankTitle } from "./lib";
+import { assessmentPercent, counts, displayTitle, fileHref, longDate, num, pct, rankLabel, rankTitle, webUrl } from "./lib";
 import { isTypingTarget } from "./syncTypes";
 import { ChartTooltipBox, Dot, Empty, StatusTag, TableView } from "./ui";
 
@@ -417,6 +417,7 @@ export function AssessmentModal({ assessment: a, course, color, index, total, on
   const title = displayTitle(a);
   const category = course.categories.find((k) => k.name === a.category);
   const source = SOURCE_NAME[a.source];
+  const href = webUrl(a.url);
   return (
     <div className="fixed inset-0 z-50 flex items-start justify-center px-4 pt-[6vh]"
       style={{ background: "rgba(10, 12, 24, 0.45)", backdropFilter: "blur(6px)", WebkitBackdropFilter: "blur(6px)", animation: "fade 0.15s ease both" }}
@@ -454,7 +455,7 @@ export function AssessmentModal({ assessment: a, course, color, index, total, on
         </div>
 
         <div className="flex flex-wrap items-center gap-2 border-t border-hair px-5 py-3">
-          {a.url && <a href={a.url} target="_blank" rel="noreferrer" className="btn">{a.source === "manual" ? "Open link" : `Open on ${source}`} <ExternalLink size={13} aria-hidden /></a>}
+          {href && <a href={href} target="_blank" rel="noreferrer" className="btn">{a.source === "manual" ? "Open link" : `Open on ${source}`} <ExternalLink size={13} aria-hidden /></a>}
           {a.copyPath && <a href={fileHref(a.copyPath)} target="_blank" rel="noreferrer" className="btn"><FileText size={14} aria-hidden /> Open my copy</a>}
           <span className="ml-auto text-xs text-muted">← → switch · Esc close</span>
         </div>

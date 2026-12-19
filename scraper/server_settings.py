@@ -39,6 +39,7 @@ STALE_MESSAGE = "Settings changed elsewhere — reload to see the latest version
 _DIVERGENT = re.compile(
     r"\(\?P|\(\?[aiLmsux-]+[:)]|\(\?<[A-Za-z_]|\\[AZzkpPuU]|\(\?\(|\(\?#|\(\?>|[*+?}]\+"
 )
+_NESTED_QUANTIFIER_RE = re.compile(r"\((?:[^()\\]|\\.)*[+*}](?:[^()\\]|\\.)*\)\s*(?:[+*]|\{\d+,)")
 
 Json = dict[str, Any]
 Reply = tuple[int, Json]
@@ -344,6 +345,8 @@ def match_error(match: str) -> str | None:
         return "Matcher is too long (max 300 characters)."
     if _DIVERGENT.search(match):
         return "Matcher uses syntax this editor does not support."
+    if _NESTED_QUANTIFIER_RE.search(match):
+        return "Matcher repeats a group that already repeats. Simplify it."
     try:
         with warnings.catch_warnings():
             warnings.simplefilter("ignore")

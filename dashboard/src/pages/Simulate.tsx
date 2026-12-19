@@ -67,7 +67,7 @@ function CategoryRow({ id, k, weight, value, edited, fallback, onChange }: {
         </label>
         <input id={id} type="range" min={0} max={100} step={0.5} value={value ?? fallback}
           onChange={(e) => onChange(Number(e.target.value))}
-          className={`mt-1 w-full ${value == null ? "opacity-50" : ""}`} style={{ accentColor: "var(--accent)" }} />
+          className={`mt-1 w-full transition-opacity [body[data-privacy='1']_&:not(:hover):not(:focus)]:opacity-0 ${value == null ? "opacity-50" : ""}`} style={{ accentColor: "var(--accent)" }} />
       </div>
       <div className="flex items-center gap-1">
         <NumberBox value={value} onCommit={onChange} label={`${k.name} percent`} />

@@ -241,7 +241,8 @@ function Planner({ cgpa, credits }: { cgpa: number | null; credits: number }) {
               <span>Expected next-term GPA</span><span className="grade-val font-semibold tnum">{nextGpa.toFixed(2)}</span>
             </label>
             <input id="plan-gpa" type="range" min={0} max={MAX_GPA} step={0.01} value={nextGpa}
-              onChange={(e) => setNextGpa(Number(e.target.value))} className="mt-1 w-full" style={{ accentColor: "var(--accent)" }} />
+              onChange={(e) => setNextGpa(Number(e.target.value))}
+              className="mt-1 w-full transition-opacity [body[data-privacy='1']_&:not(:hover):not(:focus)]:opacity-0" style={{ accentColor: "var(--accent)" }} />
             <div className="flex justify-between text-xs text-muted tnum"><span>0.00</span><span>{MAX_GPA.toFixed(2)}</span></div>
           </div>
         </div>

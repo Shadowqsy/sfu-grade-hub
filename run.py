@@ -78,8 +78,6 @@ def ensure_venv() -> None:
                 "On Debian or Ubuntu, run: sudo apt install python3-venv\n"
                 "Otherwise, check that this folder is writable and try again."
             )
-    if not has_pip() and not run(VENV_PYTHON, "-m", "ensurepip", "--upgrade"):
-        raise SetupError("pip is missing from .venv. Delete the .venv folder and start again.")
 
 
 def read_marker() -> dict[str, str]:
@@ -98,6 +96,8 @@ def ensure_packages(token_only: bool) -> None:
     if installed.get(mode) == wanted[mode]:
         return
 
+    if not has_pip() and not run(VENV_PYTHON, "-m", "ensurepip", "--upgrade"):
+        raise SetupError("pip is missing from .venv. Delete the .venv folder and start again.")
     print("Installing Python packages (first launch only, this can take a few minutes) ...")
     if not run(VENV_PYTHON, "-m", "pip", "install", "--disable-pip-version-check", "-q", "-r", REQUIREMENTS[mode]):
         raise SetupError(

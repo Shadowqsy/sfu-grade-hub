@@ -206,8 +206,23 @@ def main() -> int:
                 page.evaluate("delete document.body.dataset.privacy")
                 print("PASS 6: Mobile 390px 0px overflow & Privacy Mode blur verified")
 
-                # 7. Stop server button -> shuts down real Python server cleanly
+                # 6b. Deferred routes (/term, /cgpa, /simulate) render cleanly under CSP + Privacy Mode hides sliders
                 page.set_viewport_size({"width": 1280, "height": 900})
+                page.goto(f"{base}/term", wait_until="domcontentloaded")
+                page.get_by_text("DEMO 100").first.wait_for(state="visible", timeout=5000)
+                page.goto(f"{base}/cgpa", wait_until="domcontentloaded")
+                page.locator("#plan-gpa").wait_for(state="visible", timeout=5000)
+                page.goto(f"{base}/simulate", wait_until="domcontentloaded")
+                page.locator("input[type='range']").first.wait_for(state="visible", timeout=5000)
+                page.evaluate("document.body.dataset.privacy = '1'")
+                page.mouse.move(0, 0)
+                page.wait_for_timeout(300)
+                slider_opacity = float(page.evaluate("getComputedStyle(document.querySelector('input[type=\"range\"]')).opacity"))
+                assert slider_opacity < 0.05, f"Expected simulator slider hidden in Privacy Mode, got opacity={slider_opacity}"
+                page.evaluate("delete document.body.dataset.privacy")
+                print("PASS 6b: Deferred /term & /cgpa routes load under CSP and Privacy Mode hides sliders")
+
+                # 7. Stop server button -> shuts down real Python server cleanly
                 page.goto(base, wait_until="domcontentloaded")
                 page.get_by_role("button", name="Stop server").wait_for(state="visible", timeout=5000)
                 page.get_by_role("button", name="Stop server").click()

@@ -3,7 +3,7 @@
   python -m scraper.server [--port 5174]
 
 It only listens on 127.0.0.1. Requests for /api, /data and /files must also name this
-server in `Host` (and `Origin`), so no other website or local app can read or change marks.
+server in `Host` (and `Origin`), so no other website can read or change marks.
 """
 from __future__ import annotations
 
@@ -47,6 +47,7 @@ WINDOWS = sys.platform == "win32"
 
 MAX_BODY_BYTES = 1024 * 1024
 MAX_EVENTS = 300
+MAX_STREAMS = 32
 MAX_TEXT = 2000  # characters in one event field
 HEARTBEAT_SECONDS = 15
 KILL_AFTER_SECONDS = 5
@@ -272,6 +273,8 @@ class SyncRunner:
     def subscribe(self) -> tuple[queue.SimpleQueue, Json]:
         """A queue of later events and the state up to now, with no event missed or sent twice."""
         with self._lock:
+            if len(self._clients) >= MAX_STREAMS:
+                raise ApiError(503, "Too many open pages.")
             client: queue.SimpleQueue = queue.SimpleQueue()
             self._clients.add(client)
             if self._closing:
@@ -488,6 +491,11 @@ MIME_TYPES = {
 # Saved copies that may open in the browser. Anything else, such as HTML, could run as part of this app.
 INLINE_COPIES = {".pdf", ".png", ".jpg", ".jpeg", ".webp", ".gif"}
 GUARDED = ("/api", "/data", "/files")
+HTML_CSP = (
+    "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; "
+    "img-src 'self' data: blob:; font-src 'self' data:; connect-src 'self'; "
+    "object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'self'"
+)
 
 
 def file_inside(root: Path, relative: str) -> Path | None:
@@ -611,10 +619,12 @@ class Handler(BaseHTTPRequestHandler):
             return False
         if any(origin.strip().lower() != f"http://{hosts[0].strip().lower()}" for origin in origins):
             return False
+        sites = self.headers.get_all("Sec-Fetch-Site") or []
+        if any(site.strip().lower() in ("cross-site", "same-site") for site in sites):
+            return False
         if self.command in ("POST", "DELETE"):
             content_type = self.headers.get("Content-Type", "").split(";")[0].strip().lower()
-            site = self.headers.get("Sec-Fetch-Site", "").strip().lower()
-            return content_type == "application/json" and site not in ("cross-site", "same-site")
+            return content_type == "application/json"
         return True
 
     def _route(self) -> None:
@@ -668,9 +678,12 @@ class Handler(BaseHTTPRequestHandler):
         if not page.is_file():
             raise ApiError(503, "The dashboard has not been built. Run: npm install && npm run build")
         hashed = path.startswith("/assets/")  # Vite puts a hash in these names
-        self._file(page, MIME_TYPES.get(page.suffix.lower(), "application/octet-stream"), {
+        headers = {
             "Cache-Control": "public, max-age=31536000, immutable" if hashed and found else "no-cache",
-        })
+        }
+        if page.suffix.lower() == ".html":
+            headers["Content-Security-Policy"] = HTML_CSP
+        self._file(page, MIME_TYPES.get(page.suffix.lower(), "application/octet-stream"), headers)
 
     # ---- API
 

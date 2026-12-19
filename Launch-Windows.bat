@@ -27,7 +27,7 @@ set "UV_UNMANAGED_INSTALL=%CD%\.uv"
 set "UV_PYTHON_INSTALL_DIR=%CD%\.uv\python"
 set "UV_CACHE_DIR=%CD%\.uv\cache"
 set "UV_PYTHON_PREFERENCE=only-managed"
-powershell -NoProfile -ExecutionPolicy Bypass -Command "$ErrorActionPreference='Stop'; [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12; irm https://astral.sh/uv/install.ps1 | iex"
+powershell -NoProfile -ExecutionPolicy Bypass -Command "$ErrorActionPreference='Stop'; [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12; irm https://astral.sh/uv/0.14.0/install.ps1 | iex"
 if not exist ".uv\uv.exe" goto failed
 if exist ".venv" rmdir /s /q ".venv"
 ".uv\uv.exe" venv --seed --python 3.12 ".venv"

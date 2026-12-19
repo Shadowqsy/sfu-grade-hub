@@ -29,11 +29,14 @@ export function fromMatch(match: string): { mode: MatchMode; text: string } {
 
 /** Syntax that Python's re and JavaScript read differently, so the preview would lie. */
 const DIVERGENT = /\(\?P|\(\?[aiLmsux-]+[:)]|\(\?<[A-Za-z_]|\\[AZzkpPuU]|\(\?\(|\(\?#|\(\?>|[*+?}]\+/;
+/** Nested quantifiers (e.g. (a+)+) can backtrack exponentially in Python re and JS RegExp. */
+const NESTED_QUANTIFIER = /\((?:[^()\\]|\\.)*[+*}](?:[^()\\]|\\.)*\)\s*(?:[+*]|\{\d+,)/;
 
 export function matchError(match: string): string | null {
   if (!match.trim()) return "needs a matcher";
   if (match.length > 300) return "matcher is too long (max 300)";
   if (DIVERGENT.test(match)) return "matcher uses syntax this editor does not support";
+  if (NESTED_QUANTIFIER.test(match)) return "Matcher repeats a group that already repeats. Simplify it.";
   try { new RegExp(match, "i"); return null; } catch { return "matcher is not a valid pattern"; }
 }
 

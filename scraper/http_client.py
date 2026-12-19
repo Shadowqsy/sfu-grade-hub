@@ -21,6 +21,7 @@ Params = Mapping[str, Any] | Sequence[tuple[str, Any]] | None
 MAX_REDIRECTS = 5
 MAX_ATTEMPTS = 3
 MAX_PAGES = 200
+MAX_JSON_BYTES = 20_000_000
 MAX_FILE_BYTES = 25_000_000
 RETRY_STATUSES = {429, 500, 502, 503, 504}
 REDIRECT_STATUSES = {301, 302, 303, 307, 308}
@@ -118,7 +119,7 @@ class _BaseClient:
     def _send(self, url: str, max_bytes: int | None) -> _Response:
         raise NotImplementedError
 
-    def _fetch(self, url: str, max_bytes: int | None = None) -> _Response | None:
+    def _fetch(self, url: str, max_bytes: int | None = MAX_JSON_BYTES) -> _Response | None:
         """The answer, or None when Canvas stayed unreachable or kept failing."""
         for attempt in range(1, MAX_ATTEMPTS + 1):
             wait = 0.5 * 2 ** (attempt - 1)
@@ -160,7 +161,7 @@ class _BaseClient:
     def _read_json(self, url: str) -> tuple[Any | None, _Response | None]:
         if not is_same_origin(url, CANVAS_BASE_URL):
             raise ValueError("Canvas API requests must stay on canvas.sfu.ca")
-        response = self._fetch(url)
+        response = self._fetch(url, max_bytes=MAX_JSON_BYTES)
         where = urllib.parse.urlsplit(url).path
         if response is None:
             HEALTH.warn("canvas", f"Canvas did not answer for {where}.")
@@ -168,6 +169,9 @@ class _BaseClient:
         if response.status != 200:
             if response.status not in (401, 403, 404):
                 HEALTH.warn("canvas", f"Canvas answered {response.status} for {where}.")
+            return None, response
+        if response.body is None:
+            HEALTH.warn("canvas", f"Canvas sent an answer that was too large for {where}.")
             return None, response
         try:
             return response.json(), response
@@ -210,7 +214,7 @@ class _BaseClient:
     def check_auth(self) -> bool:
         """Whether Canvas accepts this sign-in. Raises CanvasUnavailableError when it cannot tell."""
         try:
-            response = self._fetch(_build_url("/api/v1/users/self", None))
+            response = self._fetch(_build_url("/api/v1/users/self", None), max_bytes=MAX_JSON_BYTES)
         except AuthExpiredError:
             return False
         if response is None:
@@ -310,22 +314,29 @@ class BrowserClient(_BaseClient):
         self._sleep = sleep
 
     def _send(self, url: str, max_bytes: int | None) -> _Response:
-        if (_origin(url) or ("",))[0] != "https":
-            raise _NetworkError("unsafe address")
-        try:
-            response = self._context.request.get(url, timeout=TIMEOUT[1] * 1000, max_redirects=MAX_REDIRECTS)
+        for _hop in range(MAX_REDIRECTS + 1):
+            origin = _origin(url)
+            if origin is None or origin[0] != "https":
+                raise _NetworkError("unsafe address")
             try:
-                headers = {k.lower(): v for k, v in (response.headers or {}).items()}
-                length = headers.get("content-length", "")
-                too_big = max_bytes is not None and length.isdigit() and int(length) > max_bytes
-                body = None if too_big else response.body()
-                if max_bytes is not None and body is not None and len(body) > max_bytes:
-                    body = None
-                return _Response(response.status, headers, body, response.url)
-            finally:
-                response.dispose()
-        except Exception as e:  # Playwright's error classes cannot be named without importing it
-            raise _NetworkError(type(e).__name__) from None
+                response = self._context.request.get(url, timeout=TIMEOUT[1] * 1000, max_redirects=0)
+                try:
+                    headers = {k.lower(): v for k, v in (response.headers or {}).items()}
+                    location = headers.get("location")
+                    if response.status in REDIRECT_STATUSES and location:
+                        url = urllib.parse.urljoin(url, location)
+                        continue
+                    length = headers.get("content-length", "")
+                    too_big = max_bytes is not None and length.isdigit() and int(length) > max_bytes
+                    body = None if too_big else response.body()
+                    if max_bytes is not None and body is not None and len(body) > max_bytes:
+                        body = None
+                    return _Response(response.status, headers, body, response.url or url)
+                finally:
+                    response.dispose()
+            except Exception as e:  # Playwright's error classes cannot be named without importing it
+                raise _NetworkError(type(e).__name__) from None
+        raise _NetworkError("too many redirects")
 
 
 # ---------------------------------------------------------------- saved sign-in

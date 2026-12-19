@@ -5,7 +5,7 @@ import re
 from dataclasses import dataclass, field, replace
 from fractions import Fraction
 from functools import lru_cache
-from typing import Any, Literal
+from typing import Any, Literal, Sequence
 
 from .common import _num
 
@@ -55,12 +55,12 @@ class CourseGrade:
 # ---------------------------------------------------------------- dropping the lowest marks
 
 
-def apply_drop_lowest(
-    items: list[tuple[float, float]],
+def _drop_lowest(
+    items: Sequence[tuple[float, float]],
     n: int,
     never: frozenset[int] = frozenset(),
     policy: Literal["locked", "canvas"] = "locked",
-) -> set[int]:
+) -> frozenset[int]:
     """Indexes of the (score, possible) items to drop so the rest has the highest sum(score)/sum(possible).
 
     Dropping the lowest percentages is only right when every item is out of the same total, so
@@ -71,18 +71,18 @@ def apply_drop_lowest(
     pool = [i for i in range(len(items)) if i not in never]
     fixed = [i for i in range(len(items)) if i in never]
     if n <= 0 or not pool:
-        return set()
+        return frozenset()
     if len(pool) <= n:
         if policy == "locked":
-            return set()
+            return frozenset()
         n = len(pool) - 1
         if n <= 0:
-            return set()
+            return frozenset()
     keep = len(pool) - n
     s = [Fraction(str(score)) for score, _ in items]
     p = [Fraction(str(possible)) for _, possible in items]
     if not any(p):  # only bonus items: drop the lowest scores
-        return set(sorted(pool, key=lambda i: (s[i], i))[:n])
+        return frozenset(sorted(pool, key=lambda i: (s[i], i))[:n])
 
     def percent(i: int) -> Fraction:
         return s[i] / p[i] if p[i] else Fraction(10**9) + s[i]
@@ -102,8 +102,28 @@ def apply_drop_lowest(
             new[-1] = max((i for i in pool if p[i]), key=lambda i: (s[i] - best * p[i], percent(i), -i))
         improved = ratio(new)
         if improved <= best:
-            return set(pool) - set(kept)
+            return frozenset(pool) - frozenset(kept)
         kept, best = new, improved
+
+
+@lru_cache(maxsize=1024)
+def _drop_cached(
+    items: tuple[tuple[float, float], ...],
+    n: int,
+    never: frozenset[int],
+    policy: Literal["locked", "canvas"],
+) -> frozenset[int]:
+    return _drop_lowest(items, n, never, policy)
+
+
+def apply_drop_lowest(
+    items: Sequence[tuple[float, float]],
+    n: int,
+    never: frozenset[int] | set[int] = frozenset(),
+    policy: Literal["locked", "canvas"] = "locked",
+) -> set[int]:
+    """Indexes of the (score, possible) items to drop so the rest has the highest sum(score)/sum(possible)."""
+    return set(_drop_cached(tuple(items), n, frozenset(never), policy))
 
 
 # ---------------------------------------------------------------- matching items to categories

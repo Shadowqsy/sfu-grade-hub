@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import { CheckSquare, ExternalLink, ListChecks, Square } from "lucide-react";
 import type { Course, Deadline, Exam, TermData } from "../types";
-import { assessmentPercent, countdown, displayTitle, rankLabel, rankTitle, courseColor, deadlineStatus, examStart, longDate, num, pct, shortDate, gpaCourses, isGraded, useData } from "../lib";
+import { assessmentPercent, countdown, displayTitle, rankLabel, rankTitle, courseColor, deadlineStatus, examStart, longDate, num, pct, shortDate, gpaCourses, isGraded, useData, webUrl } from "../lib";
 import { useDoneDeadlines } from "../done";
 import { headline, useTarget } from "../need";
 import { CopyImageButton, TermCard } from "../share";
@@ -26,12 +26,13 @@ function CheckBox({ d, done, onToggle }: { d: Deadline; done: boolean; onToggle:
 function DueRow({ d, past, all, done = false, onToggle }: { d: Deadline; past: boolean; all: Course[]; done?: boolean; onToggle?: () => void }) {
   const now = new Date();
   const st = deadlineStatus(d, now);
+  const href = webUrl(d.url);
   return (
     <li className="flex items-start gap-2 border-t border-hair py-2 first:border-t-0">
       {onToggle && checkable(d) ? <CheckBox d={d} done={done} onToggle={onToggle} /> : <Dot color={courseColor(d.courseSlug, all)} className="mt-1.5" />}
       <div className="min-w-0 flex-1">
         <div className={`truncate text-sm ${done ? "text-muted line-through" : ""}`}>
-          {d.url ? <a href={d.url} target="_blank" rel="noreferrer" className="link">{displayTitle(d)}</a> : displayTitle(d)}
+          {href ? <a href={href} target="_blank" rel="noreferrer" className="link">{displayTitle(d)}</a> : displayTitle(d)}
         </div>
         <div className="flex items-center gap-1.5 text-xs text-muted">
           {onToggle && checkable(d) && <Dot color={courseColor(d.courseSlug, all)} className="!h-2 !w-2" />}
@@ -158,12 +159,13 @@ function Recent({ data }: { data: TermData }) {
           {items.map(({ c, a }, i) => {
             const p = assessmentPercent(a);
             const m = a.class?.meanPercent;
+            const href = webUrl(a.url);
             return (
               <li key={i} className="flex items-start gap-2 border-t border-hair py-2 first:border-t-0">
                 <Dot color={courseColor(c.slug, data.courses)} className="mt-1.5" />
                 <div className="min-w-0 flex-1">
                   <div className="truncate text-sm">
-                    {a.url ? <a href={a.url} target="_blank" rel="noreferrer" title={a.title} className="link inline-flex items-center gap-1">{displayTitle(a)}<ExternalLink size={11} aria-hidden /></a> : <span title={a.title}>{displayTitle(a)}</span>}{a.dropped && <DroppedBadge />}
+                    {href ? <a href={href} target="_blank" rel="noreferrer" title={a.title} className="link inline-flex items-center gap-1">{displayTitle(a)}<ExternalLink size={11} aria-hidden /></a> : <span title={a.title}>{displayTitle(a)}</span>}{a.dropped && <DroppedBadge />}
                   </div>
                   <div className="text-xs text-muted">{c.code} · {shortDate(a.date)}</div>
                 </div>

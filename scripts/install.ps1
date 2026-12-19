@@ -14,7 +14,8 @@
   if (Test-Path -LiteralPath (Join-Path $dir '.git')) {
     throw "$dir is a git checkout. Update it with git pull, or set SFU_GRADE_HUB_DIR to another folder."
   }
-  if ((Test-Path -LiteralPath $dir) -and -not (Test-Path -LiteralPath (Join-Path $dir 'run.py')) -and (Get-ChildItem -LiteralPath $dir -Force | Select-Object -First 1)) {
+  $hasInstall = (Test-Path -LiteralPath (Join-Path $dir 'run.py')) -and (Test-Path -LiteralPath (Join-Path $dir 'scraper\server_auth.py'))
+  if ((Test-Path -LiteralPath $dir) -and -not $hasInstall -and (Get-ChildItem -LiteralPath $dir -Force | Select-Object -First 1)) {
     throw "$dir already exists and is not SFU Grade Hub. Set SFU_GRADE_HUB_DIR to another folder."
   }
 
@@ -37,6 +38,10 @@
     Write-Host 'No release was found, so the source code will be downloaded. It must be built with Node.js before it can start.'
     $url = "https://github.com/$repo/archive/refs/heads/main.zip"
   }
+  $expectedPrefix = "https://github.com/$repo/"
+  if (-not $url -or -not $url.StartsWith($expectedPrefix, [StringComparison]::OrdinalIgnoreCase) -or $url.Contains('..')) {
+    throw "Refusing to download from untrusted URL: $url"
+  }
 
   $tmp = Join-Path ([IO.Path]::GetTempPath()) ("sfu-grade-hub-" + [Guid]::NewGuid().ToString('N'))
   New-Item -ItemType Directory -Path $tmp | Out-Null
@@ -48,6 +53,10 @@
     Expand-Archive -LiteralPath $zip -DestinationPath $out
     $run = Get-ChildItem -LiteralPath $out -Recurse -Depth 1 -Filter 'run.py' | Select-Object -First 1
     if (-not $run) { throw 'The download does not contain run.py.' }
+    $srcDir = $run.DirectoryName
+    if (-not (Test-Path -LiteralPath (Join-Path $srcDir 'scraper\server_auth.py'))) {
+      throw 'The download is missing scraper\server_auth.py.'
+    }
 
     # A running copy would keep serving the old version.
     $base = 'http://127.0.0.1:5174'
@@ -62,12 +71,49 @@
     }
 
     New-Item -ItemType Directory -Path $dir -Force | Out-Null
-    # Remove old program files so none are left behind; .venv and .uv stay, so the next launch is quick.
-    foreach ($old in 'scraper', 'dashboard\dist') {
-      $path = Join-Path $dir $old
-      if (Test-Path -LiteralPath $path) { Remove-Item -LiteralPath $path -Recurse -Force }
+    $stage = Join-Path $dir ('.install-stage-' + [Guid]::NewGuid().ToString('N'))
+    New-Item -ItemType Directory -Path $stage | Out-Null
+    try {
+      Get-ChildItem -LiteralPath $srcDir -Force | Copy-Item -Destination $stage -Recurse -Force
+
+      # Swap scraper/ and dashboard/dist/ from the same-volume staging dir so an
+      # interrupted copy cannot leave the install un-updatable; .venv and .uv stay.
+      $oldScraper = Join-Path $stage '.old-scraper'
+      $dstScraper = Join-Path $dir 'scraper'
+      $newScraper = Join-Path $stage 'scraper'
+      if (Test-Path -LiteralPath $dstScraper) { Move-Item -LiteralPath $dstScraper -Destination $oldScraper }
+      try {
+        Move-Item -LiteralPath $newScraper -Destination $dstScraper
+      } catch {
+        if (Test-Path -LiteralPath $oldScraper) { Move-Item -LiteralPath $oldScraper -Destination $dstScraper }
+        throw
+      }
+      if (Test-Path -LiteralPath $oldScraper) { Remove-Item -LiteralPath $oldScraper -Recurse -Force }
+
+      $oldDist = Join-Path $stage '.old-dist'
+      $dstDist = Join-Path $dir 'dashboard\dist'
+      $newDist = Join-Path $stage 'dashboard\dist'
+      if (Test-Path -LiteralPath $dstDist) { Move-Item -LiteralPath $dstDist -Destination $oldDist }
+      if (Test-Path -LiteralPath $newDist) {
+        New-Item -ItemType Directory -Path (Join-Path $dir 'dashboard') -Force | Out-Null
+        try {
+          Move-Item -LiteralPath $newDist -Destination $dstDist
+        } catch {
+          if (Test-Path -LiteralPath $oldDist) { Move-Item -LiteralPath $oldDist -Destination $dstDist }
+          throw
+        }
+      }
+      if (Test-Path -LiteralPath $oldDist) { Remove-Item -LiteralPath $oldDist -Recurse -Force }
+
+      $stageDash = Join-Path $stage 'dashboard'
+      if ((Test-Path -LiteralPath $stageDash) -and -not (Get-ChildItem -LiteralPath $stageDash -Force | Select-Object -First 1)) {
+        Remove-Item -LiteralPath $stageDash -Force
+      }
+
+      Get-ChildItem -LiteralPath $stage -Force | Copy-Item -Destination $dir -Recurse -Force
+    } finally {
+      Remove-Item -LiteralPath $stage -Recurse -Force -ErrorAction SilentlyContinue
     }
-    Get-ChildItem -LiteralPath $run.DirectoryName -Force | Copy-Item -Destination $dir -Recurse -Force
   } finally {
     Remove-Item -LiteralPath $tmp -Recurse -Force -ErrorAction SilentlyContinue
   }

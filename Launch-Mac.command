@@ -38,7 +38,7 @@ download_python() {
   export UV_CACHE_DIR="$PWD/.uv/cache"
   export UV_PYTHON_PREFERENCE=only-managed
   mkdir -p .uv &&
-    curl -fsSL https://astral.sh/uv/install.sh -o .uv/install.sh &&
+    curl -fsSL --proto '=https' https://astral.sh/uv/0.14.0/install.sh -o .uv/install.sh &&
     sh .uv/install.sh &&
     rm -rf .venv &&
     .uv/uv venv --seed --python 3.12 .venv &&

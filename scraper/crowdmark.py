@@ -12,9 +12,9 @@ import re
 import urllib.parse
 from typing import Any, Iterable
 
-from .common import HEALTH, TZ, _date, _num, _when, cache_dir, emit_event, load_json, save_json_atomic
+from .common import CANVAS_BASE_URL, HEALTH, TZ, _date, _num, _when, cache_dir, emit_event, load_json, save_json_atomic
 from .courses import CourseSpec, _season, term_of
-from .http_client import CanvasClient
+from .http_client import MAX_JSON_BYTES, CanvasClient, _origin, is_same_origin
 from .syllabus_parse import course_codes
 
 API = "https://app.crowdmark.com/api/v2/student"
@@ -136,7 +136,18 @@ def parse_results(payload: Any) -> tuple[Json | None, bool]:
 def get_json(context: Any, url: str) -> Json | None:
     response = context.request.get(url, headers=HEADERS)
     try:
-        data = response.json() if response.status == 200 else None
+        if response.status != 200:
+            return None
+        headers = {k.lower(): v for k, v in (response.headers or {}).items()}
+        length = headers.get("content-length", "").strip()
+        if length.isdigit() and int(length) > MAX_JSON_BYTES:
+            HEALTH.warn("crowdmark", f"Crowdmark sent an answer that was too large for {urllib.parse.urlsplit(url).path}.")
+            return None
+        raw = response.body()
+        if len(raw) > MAX_JSON_BYTES:
+            HEALTH.warn("crowdmark", f"Crowdmark sent an answer that was too large for {urllib.parse.urlsplit(url).path}.")
+            return None
+        data = json.loads(raw.decode("utf-8", errors="replace"))
     except ValueError:
         data = None
     finally:
@@ -189,16 +200,35 @@ def launch_urls(client: CanvasClient, canvas_ids: Iterable[int]) -> list[str]:
     for canvas_id in canvas_ids:
         for module in client.get_all(f"/api/v1/courses/{canvas_id}/modules", {"include[]": "items", "per_page": 100}) or []:
             for item in (module.get("items") if isinstance(module, dict) else None) or []:
-                if isinstance(item, dict) and item.get("html_url") and "crowdmark" in json.dumps(item).lower():
-                    urls.append(str(item["html_url"]))
+                if not isinstance(item, dict):
+                    continue
+                html_url = item.get("html_url")
+                if (
+                    isinstance(html_url, str)
+                    and is_same_origin(html_url, CANVAS_BASE_URL)
+                    and "crowdmark" in json.dumps(item).lower()
+                ):
+                    urls.append(html_url)
     return urls
 
 
 _FORM = "form[action*='crowdmark.com/lti']"
 
 
+def _is_crowdmark_lti_url(action: Any) -> bool:
+    if not isinstance(action, str):
+        return False
+    origin = _origin(action)
+    if origin is None or origin[0] != "https":
+        return False
+    host = origin[1]
+    return host == "crowdmark.com" or host.endswith(".crowdmark.com")
+
+
 def launch_from_canvas(context: Any, url: str, wait_ms: int = 6000) -> bool:
     """Open one Canvas link to Crowdmark and wait until Crowdmark accepts the sign-in."""
+    if not is_same_origin(url, CANVAS_BASE_URL):
+        return False
     before = list(context.pages)
     page = context.new_page()
     try:
@@ -206,8 +236,10 @@ def launch_from_canvas(context: Any, url: str, wait_ms: int = 6000) -> bool:
         page.wait_for_timeout(1500)
         for frame in page.frames:
             if frame.locator(_FORM).count():
-                frame.evaluate(f'document.querySelector("{_FORM}").submit()')
-                break
+                action = frame.evaluate(f'document.querySelector("{_FORM}")?.action || ""')
+                if _is_crowdmark_lti_url(action):
+                    frame.evaluate(f'document.querySelector("{_FORM}").submit()')
+                    break
         for _ in range(max(1, wait_ms // 1000)):
             if crowdmark_ok(context):
                 return True

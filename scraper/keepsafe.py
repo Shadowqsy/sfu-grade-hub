@@ -27,9 +27,18 @@ def free_path(path: Path) -> Path:
 
 def entry_path(entry: Json, root: Path) -> Path | None:
     """The saved file of a manifest entry, when it still exists."""
+    if not entry.get("path"):
+        return None
     # Manifests from older Windows versions can have backslashes.
-    path = root / str(entry["path"]).replace("\\", "/") if entry.get("path") else None
-    return path if path is not None and path.is_file() else None
+    name = str(entry["path"]).replace("\\", "/")
+    try:
+        real_root = root.resolve()
+        resolved = (root / name).resolve()
+        if resolved == real_root or not resolved.is_relative_to(real_root) or not resolved.is_file():
+            return None
+        return root / resolved.relative_to(real_root)
+    except (OSError, ValueError):
+        return None
 
 
 def save_versioned(
