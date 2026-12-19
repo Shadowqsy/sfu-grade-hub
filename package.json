@@ -1,0 +1,39 @@
+{
+  "name": "sfu-grade-hub",
+  "version": "0.1.0",
+  "private": true,
+  "license": "MIT",
+  "type": "module",
+  "engines": {
+    "node": ">=22.0.0"
+  },
+  "scripts": {
+    "dev": "vite --config dashboard/vite.config.ts",
+    "build": "tsc -p dashboard/tsconfig.json --noEmit && vite build --config dashboard/vite.config.ts",
+    "test": "node --test dashboard/src/*.test.ts",
+    "scrub": "python3 scripts/scrub_check.py"
+  },
+  "dependencies": {
+    "geist": "^1.10.0",
+    "html-to-image": "^1.11.13",
+    "lucide-react": "^0.475.0",
+    "react": "^19.0.0",
+    "react-dom": "^19.0.0",
+    "react-router-dom": "^7.2.0",
+    "recharts": "^3.11.3"
+  },
+  "devDependencies": {
+    "@types/node": "^22.13.0",
+    "@types/react": "^19.0.10",
+    "@types/react-dom": "^19.0.4",
+    "@vitejs/plugin-react": "^4.3.4",
+    "autoprefixer": "^10.4.20",
+    "postcss": "^8.5.3",
+    "tailwindcss": "^3.4.17",
+    "typescript": "^5.7.3",
+    "vite": "^6.2.0"
+  },
+  "browserslist": [
+    "defaults"
+  ]
+}

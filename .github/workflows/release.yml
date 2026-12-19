@@ -1,0 +1,54 @@
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Personal data check
+        run: python scripts/scrub_check.py
+
+      - run: npm ci
+      - run: npm run build
+
+      - name: Package
+        run: |
+          app=build/sfu-grade-hub
+          mkdir -p "$app/dashboard"
+          cp run.py Launch-Mac.command Launch-Windows.bat requirements.txt requirements-token.txt LICENSE README.md "$app/"
+          rsync -a --exclude '__pycache__' --exclude '/tests' scraper/ "$app/scraper/"
+          cp -R dashboard/dist "$app/dashboard/dist"
+          chmod +x "$app/Launch-Mac.command" "$app/run.py"
+
+          test -f "$app/scraper/server.py"
+          test -f "$app/dashboard/dist/index.html"
+          test ! -e "$app/dashboard/dist/data"
+          file "$app/Launch-Windows.bat" | grep -q CRLF
+
+          cd build
+          zip -qr "../sfu-grade-hub-${GITHUB_REF_NAME}.zip" sfu-grade-hub
+
+      - name: Publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "$GITHUB_REF_NAME" "sfu-grade-hub-${GITHUB_REF_NAME}.zip" \
+            --verify-tag --title "SFU Grade Hub $GITHUB_REF_NAME" --generate-notes

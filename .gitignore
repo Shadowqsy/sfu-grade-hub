@@ -1,0 +1,25 @@
+# Dependencies and local runtimes
+node_modules/
+.venv/
+.uv/
+
+# Build output
+dashboard/dist/
+.vite-cache/
+*.tsbuildinfo
+
+# Personal data: never commit any of this
+data/
+.scraper_data/
+# Anchored to the root: on macOS and Windows these also match lowercase source folders.
+/Crowdmark/
+/Canvas/
+.env*
+*.log
+
+# Caches and OS files
+__pycache__/
+*.pyc
+.pytest_cache/
+.DS_Store
+Thumbs.db
