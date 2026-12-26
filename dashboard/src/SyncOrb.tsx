@@ -276,8 +276,10 @@ void main() {
 
 type Vec3 = [number, number, number];
 const FALLBACK: Vec3 = [0.36, 0.36, 0.94];
+/** --good is a pure green that glows like neon at this size; the sync screen uses a soft emerald instead. */
+export const SUCCESS_TONE = "color-mix(in srgb, var(--good) 30%, #2f9d7e)";
 const TERMINAL_TOKEN: Partial<Record<SyncVisualState, string>> = {
-  success: "var(--good)",
+  success: SUCCESS_TONE,
   warning: "var(--warn)",
   error: "var(--crit)",
 };
@@ -303,7 +305,8 @@ function profile(state: SyncVisualState, progress: number): Profile {
 }
 
 const FRAME_MS = 1000 / 60;
-const reducedQuery = () => (typeof window !== "undefined" && window.matchMedia ? window.matchMedia("(prefers-reduced-motion: reduce)") : null);
+// Reduced motion, or Windows High Contrast / forced colours, where a glowing decoration only gets in the way.
+const reducedQuery = () => (typeof window !== "undefined" && window.matchMedia ? window.matchMedia("(prefers-reduced-motion: reduce), (forced-colors: active)") : null);
 
 /* ---------------- component ---------------- */
 
@@ -335,8 +338,23 @@ export function SyncOrb({ state, color, pulse, progress, className }: SyncOrbPro
 
     const canvas = document.createElement("canvas");
     canvas.className = "sync-orb-canvas";
-    const gl = canvas.getContext("webgl", { alpha: true, premultipliedAlpha: true, antialias: false, depth: false, stencil: false });
+    // failIfMajorPerformanceCaveat: no context on software rendering (GPU acceleration off, remote desktop,
+    // VMs, blocked drivers), where this shader keeps several CPU cores busy; the still orb is used instead.
+    // low-power: stay on the integrated GPU of a dual-GPU laptop instead of waking the discrete one.
+    const gl = canvas.getContext("webgl", {
+      alpha: true, premultipliedAlpha: true, antialias: false, depth: false, stencil: false,
+      failIfMajorPerformanceCaveat: true, powerPreference: "low-power",
+    });
     if (!gl) {
+      setFailed(true);
+      return;
+    }
+    // A browser that fell back to software rendering after a GPU process crash can stop reporting the
+    // performance caveat. Check the renderer's name too (Firefox reports a generic name, which passes).
+    const info = gl.getExtension("WEBGL_debug_renderer_info");
+    const rendererName = info ? String(gl.getParameter(info.UNMASKED_RENDERER_WEBGL)) : "";
+    if (/swiftshader|llvmpipe|softpipe|software|basic render/i.test(rendererName)) {
+      gl.getExtension("WEBGL_lose_context")?.loseContext();
       setFailed(true);
       return;
     }
@@ -398,10 +416,7 @@ export function SyncOrb({ state, color, pulse, progress, className }: SyncOrbPro
     const resolveColor = (css: string): Vec3 => {
       probe.style.color = "";
       probe.style.color = css;
-      const c = parseColor(getComputedStyle(probe).color) ?? FALLBACK;
-      // --good is a pure green; lean it toward emerald so the rim never reads as neon
-      if (css === TERMINAL_TOKEN.success) return c.map((v, i) => v + ([0.04, 0.6, 0.46][i] - v) * 0.35) as Vec3;
-      return c;
+      return parseColor(getComputedStyle(probe).color) ?? FALLBACK;
     };
     const isLight = () => {
       const cs = getComputedStyle(document.documentElement).colorScheme;
@@ -472,6 +487,8 @@ export function SyncOrb({ state, color, pulse, progress, className }: SyncOrbPro
         lastColor = l.color;
         refreshTargets();
       }
+      // After the burst a finished sync settles, so the orb stops competing with the results.
+      if (l.state === "success") tgt.dim = 0.45 * Math.min(1, Math.max(0, (clock - burstAt - 0.7) / 1.4));
       if (l.pulse > lastPulse) {
         ripAt[ripNext] = clock;
         ripNext = (ripNext + 1) % 4;
@@ -532,20 +549,26 @@ export function SyncOrb({ state, color, pulse, progress, className }: SyncOrbPro
       // lower the resolution if frames stay slow
       frames++;
       ema += (dt - ema) * 0.1;
-      if (frames > 45 && ema > 0.034 && quality > 0.5) {
+      if (frames > 45 && ema > 0.034) {
         slowFor += dt;
-        if (slowFor > 1.2) {
+        if (quality > 0.5 && slowFor > 1.2) {
           quality = Math.max(0.5, quality * 0.8);
           slowFor = 0;
           resize();
+        } else if (quality <= 0.5 && slowFor > 3) {
+          // still under 30 fps at the lowest resolution (a weak or busy GPU): the still orb looks better
+          // than a stuttering one and frees the GPU.
+          setFailed(true);
+          return;
         }
       } else {
         slowFor = 0;
       }
       raf = requestAnimationFrame(frame);
     };
+    let onScreen = true;
     const play = () => {
-      if (!raf && !dead && !document.hidden) {
+      if (!raf && !dead && !document.hidden && onScreen) {
         last = 0;
         nextDue = 0;
         raf = requestAnimationFrame(frame);
@@ -559,12 +582,18 @@ export function SyncOrb({ state, color, pulse, progress, className }: SyncOrbPro
       ptrTx = Math.max(-1, Math.min(1, (e.clientX - (r.left + r.width / 2)) / s));
       ptrTy = Math.max(-1, Math.min(1, -(e.clientY - (r.top + r.height / 2)) / s));
     };
-    const onVisibility = () => {
-      if (document.hidden) {
-        if (raf) cancelAnimationFrame(raf);
-        raf = 0;
-      } else play();
+    const pause = () => {
+      if (raf) cancelAnimationFrame(raf);
+      raf = 0;
     };
+    const onVisibility = () => (document.hidden ? pause() : play());
+    // Stop drawing while the orb is scrolled out of view (the phone layout scrolls it away).
+    const io = new IntersectionObserver(([entry]) => {
+      onScreen = entry.isIntersecting;
+      if (onScreen) play();
+      else pause();
+    });
+    io.observe(root);
     const onLost = (e: Event) => {
       e.preventDefault();
       setFailed(true);
@@ -589,6 +618,7 @@ export function SyncOrb({ state, color, pulse, progress, className }: SyncOrbPro
       dead = true;
       if (raf) cancelAnimationFrame(raf);
       ro.disconnect();
+      io.disconnect();
       mo.disconnect();
       darkMq.removeEventListener("change", refreshTargets);
       window.removeEventListener("pointermove", onPointer);

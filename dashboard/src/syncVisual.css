@@ -324,3 +324,14 @@
   .sync-stage { animation: sync-fade 0.2s ease both; transition: none; }
   .sync-stage *, .sync-stage *::before, .sync-stage *::after { animation: none !important; transition: none !important; }
 }
+
+/* Keep the dashboard behind an opaque surface in Windows High Contrast. */
+@media (forced-colors: active) {
+  .palette-overlay.sync-overlay, .sync-overlay .sync-stage { background: Canvas; color: CanvasText; animation: none; }
+  .sync-rail span, .sync-status-dot, .sync-src::before { forced-color-adjust: none; background: Highlight; }
+  .sync-mode[aria-checked="true"] { outline: 2px solid Highlight; outline-offset: -3px; }
+  .sync-tab[aria-selected="true"] { border-bottom-color: Highlight; }
+  .sync-btn, .sync-chip { border: 1px solid ButtonText; }
+  .sync-drawer, .sync-dock { background: Canvas; }
+  .sync-stage :focus-visible { outline-color: Highlight; }
+}

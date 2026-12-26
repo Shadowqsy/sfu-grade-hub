@@ -190,14 +190,16 @@ def save_json_atomic(path: Path, data: Any, *, mode: int | None = None) -> None:
 
 
 _INVALID_FILENAME = re.compile(r'[<>:"/\\|?*\x00-\x1f\x7f]+')
-_RESERVED_FILENAME = re.compile(r"(?:CON|PRN|AUX|NUL|COM[1-9]|LPT[1-9])(?:\..*)?", re.IGNORECASE)
+_RESERVED_FILENAME = re.compile(r"(?:CON|PRN|AUX|NUL|COM[1-9¹²³]|LPT[1-9¹²³])(?:\..*)?", re.IGNORECASE)
 
 
 def clean_title(title: str, max_len: int = 80) -> str:
     """A file name that works on Windows, macOS and Linux."""
     name = " ".join(_INVALID_FILENAME.sub(" ", str(title)).split())
     name = name[:max_len].strip(" .") or "untitled"
-    if _RESERVED_FILENAME.fullmatch(name):
+    # Leave room for the collision suffix and extension on byte-limited volumes.
+    name = name.encode("utf-8")[:224].decode("utf-8", errors="ignore").rstrip(" .")
+    if _RESERVED_FILENAME.fullmatch(name.partition(".")[0].rstrip()):
         name = f"_{name}"[:max_len].rstrip(" .")
     return name
 
