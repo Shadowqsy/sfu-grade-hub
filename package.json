@@ -5,13 +5,13 @@
   "license": "MIT",
   "type": "module",
   "engines": {
-    "node": ">=22.0.0"
+    "node": ">=22.18.0"
   },
   "scripts": {
     "dev": "vite --config dashboard/vite.config.ts",
     "build": "tsc -p dashboard/tsconfig.json --noEmit && vite build --config dashboard/vite.config.ts",
     "test": "node --test dashboard/src/*.test.ts",
-    "scrub": "python3 scripts/scrub_check.py"
+    "scrub": "node -e \"const {spawnSync}=require('node:child_process');const c=process.platform==='win32'?[['py',['-3']],['python',[]],['.venv/Scripts/python.exe',[]]]:[['python3',[]],['python',[]],['.venv/bin/python',[]]];for(const [b,p] of c){if(spawnSync(b,[...p,'-c','import sys; sys.exit(sys.version_info < (3, 10))'],{stdio:'ignore'}).status===0){const r=spawnSync(b,[...p,'scripts/scrub_check.py',...process.argv.slice(1)],{stdio:'inherit'});process.exit(r.status??1)}}console.error('Python 3.10+ is required to run scripts/scrub_check.py');process.exit(1)\" --"
   },
   "dependencies": {
     "geist": "^1.10.0",

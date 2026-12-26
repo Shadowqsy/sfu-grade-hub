@@ -14,7 +14,8 @@ Works on macOS, Windows and Linux. Free and open source (MIT). This is an unoffi
 - **Handles best-of schemes.** If a course uses the better of Scheme A and Scheme B, you see which one is ahead.
 - **Answers "what if?"** Try marks in the What-If Simulator and see what you need on the final for each letter grade.
 - **Tracks your CGPA** across terms, along with SFU Honour Roll standing.
-- **Privacy Mode** blurs your marks when someone is looking over your shoulder.
+- **Privacy Mode** blurs your marks when someone is looking over your shoulder (`⌘.` on macOS, `Ctrl+.` on Windows and Linux).
+- **Command palette** (`⌘K` on macOS, `Ctrl+K` on Windows and Linux) jumps to courses, sync, Privacy Mode and server controls.
 - **Stays on your computer.** Your marks are never uploaded anywhere.
 
 ## Quick install
@@ -31,7 +32,7 @@ The first launch takes a few minutes because it downloads a browser for SFU sign
 curl -fsSL https://raw.githubusercontent.com/Shadowqsy/sfu-grade-hub/main/scripts/install.sh | sh
 ```
 
-This installs to `~/sfu-grade-hub` and starts the app. It also works on Linux.
+This installs to `~/sfu-grade-hub` and starts the app. It also works on Linux. Set `SFU_GRADE_HUB_DIR` before running it to install in a different folder.
 
 **Option 2: download**
 
@@ -47,7 +48,7 @@ This installs to `~/sfu-grade-hub` and starts the app. It also works on Linux.
 irm https://raw.githubusercontent.com/Shadowqsy/sfu-grade-hub/main/scripts/install.ps1 | iex
 ```
 
-This installs to `sfu-grade-hub` in your user folder and starts the app.
+This installs to `sfu-grade-hub` in your user folder and starts the app. Set `$env:SFU_GRADE_HUB_DIR` before running it to install in a different folder.
 
 **Option 2: download**
 
@@ -118,18 +119,22 @@ Your marks, settings and sign-in are stored in your user folder, separate from t
 |---|---|
 | macOS | `~/Library/Application Support/sfu-grade-hub` |
 | Windows | `%LOCALAPPDATA%\sfu-grade-hub` |
-| Linux | `~/.local/share/sfu-grade-hub` |
+| Linux | `$XDG_DATA_HOME/sfu-grade-hub` (defaults to `~/.local/share/sfu-grade-hub`) |
+
+Set `HUB_DATA_DIR` to store your data in a different folder.
+
+If you use **SFU browser login**, Playwright also downloads Chromium into your system browser cache (`~/Library/Caches/ms-playwright` on macOS, `%LOCALAPPDATA%\ms-playwright` on Windows, `~/.cache/ms-playwright` on Linux; override with `PLAYWRIGHT_BROWSERS_PATH`).
 
 - The app contacts Canvas, CourSys, Crowdmark and SFU's public course outlines. It has no analytics.
-- The dashboard is served only to your own computer, at `127.0.0.1`.
+- The dashboard is served only to your own computer, at `127.0.0.1`. Requests to `/api`, `/data` and `/files` must match exact localhost `Host`, `Origin` and `Sec-Fetch-Site` checks, and `POST`/`DELETE` endpoints (including `POST /api/shutdown`) require `Content-Type: application/json`.
 - On a shared computer, other user accounts logged in at the same time can reach `127.0.0.1` while the server is running, so press **Stop server** when you are done.
 - Anyone who can open your user account can read these files, so do not share the folder.
 
-**To update:** run the install line again. Or press **Stop server**, download the new zip and start that copy. Past terms and settings carry over either way.
+**To update:** run the install line again. The one-line updater automatically stops a copy running on default port `5174` (or `SFU_GRADE_HUB_PORT` if set); if you started it on another port, press **Stop server** first before updating. You can also press **Stop server**, download the new zip and start that copy. Past terms and settings carry over either way.
 
 **To stop the app:** press **Stop server** in the dashboard, or press `Ctrl+C` in the launcher window. Closing the browser tab does not stop it.
 
-**To remove everything:** stop the app, then delete the app folder and the folder in the table above.
+**To remove everything:** stop the app, then delete the app folder, the data folder in the table above, and (if you want the sign-in browser removed too) the `ms-playwright` cache folder.
 
 ## Troubleshooting
 
@@ -170,6 +175,12 @@ A Canvas token covers Canvas only. Use SFU browser login to add the other two.
 </details>
 
 <details>
+<summary><b>The Sync orb is not animated</b></summary>
+
+The Sync screen automatically falls back to a still orb when reduced motion, Windows High Contrast (forced colours), software rendering, or a slow GPU is detected. Syncing still works normally.
+</details>
+
+<details>
 <summary><b>"The dashboard has not been built"</b></summary>
 
 You have the source code rather than the ready-to-run zip. Download the zip from the [latest release](https://github.com/Shadowqsy/sfu-grade-hub/releases/latest), or build it as shown below.
@@ -191,7 +202,15 @@ python3 run.py            # on Windows: py run.py
 
 `run.py` accepts `--port N`, `--no-open`, `--token-only` and `--setup-only`.
 
-For live reload, keep the Python server running and start Vite in a second terminal. It forwards `/api`, `/data` and `/files` to the server on port 5174.
+You can also run a sync directly from the command line:
+
+```sh
+.venv/bin/python -m scraper.run_sync <quick|stats|full|offline|login> [--copies] [--no-syllabus] [--term YYYY-season]
+```
+
+Exit codes: `0` ok, `1` failed, `2` CAPTCHA, `3` not signed in, `4` setup incomplete, `5` another sync is already running. Saved Crowdmark PDF filenames are sanitized across Windows, macOS and Linux via `clean_title` (handling reserved device names and UTF-8 byte limits).
+
+For live reload, keep the Python server running on port `5174` and start Vite in a second terminal. `npm run dev` serves Vite on `http://127.0.0.1:5173` and forwards `/api`, `/data` and `/files` to `http://127.0.0.1:5174` (matching `dashboard/vite.config.ts`).
 
 ```sh
 npm run dev
@@ -200,12 +219,16 @@ npm run dev
 Run the checks before opening a pull request. Replace `.venv/bin/python` with `.venv\Scripts\python.exe` on Windows.
 
 ```sh
-.venv/bin/python -m pip install pytest
+.venv/bin/python -m pip install -r requirements-token.txt pytest pdfplumber Pillow   # or: -r requirements.txt pytest
 .venv/bin/python -m pytest scraper/tests -q
 npm test
 npm run build
-python3 scripts/scrub_check.py            # add --git-log to check past commits too
+.venv/bin/python dashboard/tests/e2e_hub.py                                         # requires built dist + Playwright Chromium
+python3 scripts/scrub_check.py                                                      # Windows: py scripts/scrub_check.py (or npm run scrub); add --git-log for past commits
 ```
+
+- `pytest scraper/tests -q` includes `scraper/tests/test_portable_sync.py`, which checks cross-platform filename sanitization (`clean_title`) and smoke-tests the native launcher (`Launch-Windows.bat` / `Launch-Mac.command`).
+- `dashboard/tests/e2e_hub.py` runs Playwright end-to-end tests against the real `scraper.server` using synthetic data in a temporary `HUB_DATA_DIR`.
 
 | Path | Contents |
 |---|---|

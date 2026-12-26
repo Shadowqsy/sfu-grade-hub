@@ -10,6 +10,7 @@ if not exist "run.py" (
 )
 
 set "PY="
+set "PY_IS_BATCH="
 call :probe_path ".venv\Scripts\python.exe"
 rem .uv holds the Python this script may have downloaded on an earlier run.
 for /d %%D in (".uv\python\cpython-*") do call :probe_path "%%~D\python.exe"
@@ -35,9 +36,15 @@ call :probe_path ".venv\Scripts\python.exe"
 if not defined PY goto failed
 
 :run
+rem Only use "call" for .bat/.cmd shims (e.g. pyenv-win); invoking .exe directly avoids double-expanding %*.
+if defined PY_IS_BATCH goto run_batch
+%PY% "run.py" %*
+goto run_done
+:run_batch
 call %PY% "run.py" %*
+:run_done
 set "STATUS=%ERRORLEVEL%"
-if not "%STATUS%"=="0" pause
+if not "%STATUS%"=="0" if not "%STATUS%"=="130" pause
 exit /b %STATUS%
 
 :failed
@@ -52,11 +59,24 @@ pause
 exit /b 1
 
 rem Each probe runs the candidate, so the fake Microsoft Store "python" and old versions are rejected.
-rem "call" is needed because some tools (pyenv-win) install python as a .bat file.
+rem "call" is needed in :probe because some tools (pyenv-win) install python as a .bat file.
 :probe_path
 if defined PY exit /b 0
 if not exist "%~1" exit /b 0
+"%~1" -c "import sys; raise SystemExit(0 if sys.version_info >= (3,10) else 1)" >nul 2>nul || exit /b 0
+set PY="%~1"
+set "PY_IS_BATCH="
+exit /b 0
+
 :probe
 if defined PY exit /b 0
-call %* -c "import sys; raise SystemExit(0 if sys.version_info >= (3,10) else 1)" >nul 2>nul && set PY=%*
+call %* -c "import sys; raise SystemExit(0 if sys.version_info >= (3,10) else 1)" >nul 2>nul || exit /b 0
+set PY=%*
+set "PY_IS_BATCH="
+for /f "delims=" %%P in ('where "%~1" 2^>nul') do (
+  if /i "%%~xP"==".bat" (set "PY_IS_BATCH=1" & exit /b 0)
+  if /i "%%~xP"==".cmd" (set "PY_IS_BATCH=1" & exit /b 0)
+  if /i "%%~xP"==".exe" exit /b 0
+  if /i "%%~xP"==".com" exit /b 0
+)
 exit /b 0

@@ -3,10 +3,12 @@
 #   curl -fsSL https://raw.githubusercontent.com/Shadowqsy/sfu-grade-hub/main/scripts/install.sh | sh
 # Your grades and settings live in your user data folder, so updating never touches them.
 # Set SFU_GRADE_HUB_DIR to install somewhere other than ~/sfu-grade-hub.
+# Set SFU_GRADE_HUB_PORT if the running copy uses a port other than 5174.
 set -eu
 
 REPO="Shadowqsy/sfu-grade-hub"
 DIR="${SFU_GRADE_HUB_DIR:-$HOME/sfu-grade-hub}"
+PORT="${SFU_GRADE_HUB_PORT:-5174}"
 TMP=""
 STAGE=""
 
@@ -43,7 +45,7 @@ extract() {
 
 # A running copy would keep serving the old version.
 stop_running_copy() {
-  base="http://127.0.0.1:5174"
+  base="http://127.0.0.1:$PORT"
   case "$(curl -fsS --noproxy '*' --max-time 2 "$base/api/health" 2>/dev/null)" in
     *sfu-grade-hub*)
       echo "Stopping the copy that is running ..."
@@ -55,6 +57,13 @@ stop_running_copy() {
 
 main() {
   command -v curl >/dev/null 2>&1 || fail "curl is needed."
+  case "$PORT" in
+    ''|*[!0-9]*) fail "SFU_GRADE_HUB_PORT must be a port number between 1 and 65535." ;;
+  esac
+  port_num="$(printf '%s' "$PORT" | sed 's/^0*//')"
+  [ -n "$port_num" ] && [ "${#port_num}" -le 5 ] && [ "$port_num" -ge 1 ] && [ "$port_num" -le 65535 ] ||
+    fail "SFU_GRADE_HUB_PORT must be a port number between 1 and 65535."
+  PORT="$port_num"
   if [ -e "$DIR/.git" ]; then
     fail "$DIR is a git checkout. Update it with git pull, or set SFU_GRADE_HUB_DIR to another folder."
   fi

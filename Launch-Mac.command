@@ -13,11 +13,13 @@ pause() {
 find_python() {
   local c path
   # .uv holds the Python this script may have downloaded on an earlier run.
-  # Homebrew's python@3.12 installs only "python3.12", not "python3".
+  # Homebrew's python@3.x formulas install versioned names such as "python3.13" or "python3.12".
   for c in .venv/bin/python .uv/python/*/bin/python3 \
     /opt/homebrew/bin/python3 /usr/local/bin/python3 \
     /Library/Frameworks/Python.framework/Versions/Current/bin/python3 python3 \
-    /opt/homebrew/bin/python3.12 /usr/local/bin/python3.12 python3.13 python3.12 python3.11 python3.10; do
+    /opt/homebrew/bin/python3.13 /usr/local/bin/python3.13 \
+    /opt/homebrew/bin/python3.12 /usr/local/bin/python3.12 \
+    python3.15 python3.14 python3.13 python3.12 python3.11 python3.10; do
     path="$(command -v "$c" 2>/dev/null)" || continue
     # Without Apple's command line tools, /usr/bin/python3 only opens an install prompt.
     if [ "$path" = /usr/bin/python3 ] && [ "$(uname)" = Darwin ] && ! xcode-select -p >/dev/null 2>&1; then

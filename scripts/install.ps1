@@ -2,6 +2,7 @@
 #   irm https://raw.githubusercontent.com/Shadowqsy/sfu-grade-hub/main/scripts/install.ps1 | iex
 # Your grades and settings live in %LOCALAPPDATA%\sfu-grade-hub, so updating never touches them.
 # Set $env:SFU_GRADE_HUB_DIR to install somewhere other than your user folder.
+# Set $env:SFU_GRADE_HUB_PORT if the running copy uses a port other than 5174.
 
 & {
   $ErrorActionPreference = 'Stop'
@@ -10,6 +11,14 @@
 
   $repo = 'Shadowqsy/sfu-grade-hub'
   $dir = if ($env:SFU_GRADE_HUB_DIR) { $env:SFU_GRADE_HUB_DIR } else { Join-Path $env:USERPROFILE 'sfu-grade-hub' }
+  $port = 5174
+  if ($env:SFU_GRADE_HUB_PORT) {
+    $parsedPort = 0
+    if ($env:SFU_GRADE_HUB_PORT -notmatch '^\d+$' -or -not [int]::TryParse($env:SFU_GRADE_HUB_PORT, [ref]$parsedPort) -or $parsedPort -lt 1 -or $parsedPort -gt 65535) {
+      throw "SFU_GRADE_HUB_PORT must be a port number between 1 and 65535 (got '$($env:SFU_GRADE_HUB_PORT)')."
+    }
+    $port = $parsedPort
+  }
 
   if (Test-Path -LiteralPath (Join-Path $dir '.git')) {
     throw "$dir is a git checkout. Update it with git pull, or set SFU_GRADE_HUB_DIR to another folder."
@@ -59,7 +68,7 @@
     }
 
     # A running copy would keep serving the old version.
-    $base = 'http://127.0.0.1:5174'
+    $base = "http://127.0.0.1:$port"
     $health = $null
     try { $health = Invoke-RestMethod -UseBasicParsing "$base/api/health" -TimeoutSec 2 } catch { }
     if ($health -and $health.app -eq 'sfu-grade-hub') {
